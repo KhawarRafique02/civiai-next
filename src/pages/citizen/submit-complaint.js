@@ -4,13 +4,13 @@ import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
 
 const categories = [
-  { id: "road_damage",     label: "🛣️ Road Damage / Pothole" },
-  { id: "garbage",         label: "🗑️ Garbage Overflow" },
-  { id: "streetlight",     label: "💡 Broken Streetlight" },
-  { id: "water_leakage",   label: "💧 Water Leakage" },
-  { id: "sewer_blockage",  label: "🚧 Sewer Blockage" },
+  { id: "road_damage", label: "🛣️ Road Damage / Pothole" },
+  { id: "garbage", label: "🗑️ Garbage Overflow" },
+  { id: "streetlight", label: "💡 Broken Streetlight" },
+  { id: "water_leakage", label: "💧 Water Leakage" },
+  { id: "sewer_blockage", label: "🚧 Sewer Blockage" },
   { id: "illegal_dumping", label: "⚠️ Illegal Dumping" },
-  { id: "other",           label: "📋 Other Issue" },
+  { id: "other", label: "📋 Other Issue" },
 ];
 
 export default function SubmitComplaintPage() {
@@ -45,16 +45,21 @@ export default function SubmitComplaintPage() {
     await new Promise(r => setTimeout(r, 900));
     setAiStep("🤖 AI analyzing...");
     try {
+      const aiUrl = process.env.NEXT_PUBLIC_AI_URL || "http://localhost:5000";
       const formData = new FormData();
       formData.append("image", imageFile);
-      const response = await fetch("https://civiai-ai-production.up.railway.app/detect", {
-        method: "POST", body: formData,
-      });
+      const response = await fetch(`${aiUrl}/detect`, { method: "POST", body: formData });
       const data = await response.json();
+
       setAiStep("✅ Detection complete!");
       await new Promise(r => setTimeout(r, 600));
-      setCategory(data.category);
-      toast.success("AI Detected: " + data.label);
+
+      if (!data.confidence) {
+        toast("No issue detected. Please select the category manually.");
+      } else {
+        setCategory(data.category);
+        toast.success(`AI suggests: ${data.label} (${Math.round(data.confidence * 100)}%)`);
+      }
     } catch (error) {
       setAiStep("❌ Connection failed!");
       toast.error("Could not connect to AI server!");
