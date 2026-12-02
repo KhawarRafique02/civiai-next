@@ -1,21 +1,27 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
+import dynamic from "next/dynamic";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
+import {
+  CATEGORIES, STATUSES, STATUS_LABEL, STATUS_STYLE, PRIORITY, PRIORITY_ORDER,
+} from "@/lib/constants";
 
-const statusColor = {
-  submitted:    { bg: "#f3f4f6", text: "#374151" },
-  under_review: { bg: "#fefce8", text: "#ca8a04" },
-  in_progress:  { bg: "#eff6ff", text: "#1d4ed8" },
-  resolved:     { bg: "#f0fdf4", text: "#16a34a" },
-};
+const ComplaintMap = dynamic(() => import("@/components/ComplaintMap"), {
+  ssr: false,
+  loading: () => <p className="muted" style={{ textAlign: "center", padding: "2rem" }}>Loading map...</p>,
+});
 
 export default function AdminDashboard() {
   const router = useRouter();
   const [complaints, setComplaints] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(true);
-  const [filter, setFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [sortBy, setSortBy] = useState("newest");
+  const [mapOpen, setMapOpen] = useState(false);
 
   useEffect(() => {
     checkAdmin();
@@ -38,6 +44,7 @@ export default function AdminDashboard() {
     }
     setChecking(false);
     fetchComplaints();
+    fetchDepartments();
   };
 
   const fetchComplaints = async () => {
@@ -54,17 +61,29 @@ export default function AdminDashboard() {
     setLoading(false);
   };
 
+  const fetchDepartments = async () => {
+    const { data } = await supabase.from("departments").select("*").order("name");
+    setDepartments(data || []);
+  };
+
   const updateStatus = async (id, newStatus) => {
-    try {
-      await supabase
-        .from("complaints")
-        .update({ status_id: newStatus, updated_at: new Date().toISOString() })
-        .eq("complaint_id", id);
-      toast.success("Status updated!");
-      fetchComplaints();
-    } catch (error) {
-      toast.error("Failed to update!");
-    }
+    const { error } = await supabase
+      .from("complaints")
+      .update({ status_id: newStatus, updated_at: new Date().toISOString() })
+      .eq("complaint_id", id);
+    if (error) { toast.error("Failed to update!"); return; }
+    toast.success("Status updated!");
+    fetchComplaints();
+  };
+
+  const assignDepartment = async (id, departmentId) => {
+    const { error } = await supabase
+      .from("complaints")
+      .update({ department_id: departmentId || null, updated_at: new Date().toISOString() })
+      .eq("complaint_id", id);
+    if (error) { toast.error("Failed to assign department!"); return; }
+    toast.success(departmentId ? "Department assigned!" : "Assignment removed");
+    fetchComplaints();
   };
 
   const handleLogout = async () => {
@@ -73,117 +92,198 @@ export default function AdminDashboard() {
     router.push("/auth/login");
   };
 
+  const categoryCounts = useMemo(() => {
+    const counts = {};
+    complaints.forEach(c => { counts[c.category_id] = (counts[c.category_id] || 0) + 1; });
+    return counts;
+  }, [complaints]);
+
+  const filtered = useMemo(() => {
+    let list = complaints.filter(c =>
+      (category === "all" || c.category_id === category) &&
+      (statusFilter === "all" || c.status_id === statusFilter)
+    );
+    if (sortBy === "priority") {
+      list = [...list].sort((a, b) =>
+        (PRIORITY_ORDER[b.priority] || 0) - (PRIORITY_ORDER[a.priority] || 0) ||
+        (b.vote_count || 1) - (a.vote_count || 1)
+      );
+    }
+    return list;
+  }, [complaints, category, statusFilter, sortBy]);
+
   if (checking) return (
-    <div style={{ textAlign: "center", marginTop: "4rem", color: "#6b7280" }}>Checking access...</div>
+    <div className="muted" style={{ textAlign: "center", marginTop: "4rem" }}>Checking access...</div>
   );
 
-  const filtered = filter === "all" ? complaints : complaints.filter(c => c.status_id === filter);
-  const total      = complaints.length;
-  const resolved   = complaints.filter(c => c.status_id === "resolved").length;
+  const total = complaints.length;
+  const resolved = complaints.filter(c => c.status_id === "resolved").length;
   const inProgress = complaints.filter(c => c.status_id === "in_progress").length;
-  const pending    = complaints.filter(c => c.status_id === "submitted").length;
+  const pending = complaints.filter(c => c.status_id === "submitted").length;
+  const urgent = complaints.filter(c => c.status_id !== "resolved" && (c.priority === "high" || c.priority === "critical")).length;
+
+  const stats = [
+    { label: "Total", value: total, bg: "var(--purple-soft)", text: "var(--purple)" },
+    { label: "New", value: pending, bg: "var(--gray-soft)", text: "var(--gray)" },
+    { label: "In Progress", value: inProgress, bg: "var(--blue-soft)", text: "var(--blue)" },
+    { label: "Resolved", value: resolved, bg: "var(--primary-soft)", text: "var(--primary)" },
+    { label: "Urgent", value: urgent, bg: "var(--red-soft)", text: "var(--red)" },
+  ];
+
+  const selectCategory = (id) => {
+    setCategory(id);
+    if (id !== "all") setMapOpen(true);
+  };
+
+  const mapLink = category === "all" ? "/admin/map" : `/admin/map?category=${category}`;
 
   return (
-    <div style={{ minHeight: "100vh", backgroundColor: "#f8fafc", padding: "1rem", boxSizing: "border-box" }}>
-      <Toaster position="top-right" />
+    <div className="page">
+      <Toaster position="top-right" toastOptions={{ style: { background: "var(--card)", color: "var(--text)", border: "1px solid var(--border)" } }} />
 
-      {/* Navbar */}
-      <div style={{ background: "white", padding: "0.75rem 1rem", borderRadius: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-        <div>
-          <h1 style={{ color: "#16a34a", margin: 0, fontSize: "18px" }}>🏙️ CiviAI</h1>
-          <p style={{ margin: 0, fontSize: "12px", color: "#6b7280" }}>Admin Panel</p>
-        </div>
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button onClick={() => router.push("/admin/map")}
-            style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", padding: "8px 12px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-            🗺️ All Map
-          </button>
-          <button onClick={handleLogout}
-            style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "8px 12px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-            Logout
-          </button>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "8px", marginBottom: "1rem" }}>
-        {[
-          { label: "Total",       value: total,      bg: "#f5f3ff", text: "#7c3aed" },
-          { label: "New",         value: pending,    bg: "#f3f4f6", text: "#374151" },
-          { label: "In Progress", value: inProgress, bg: "#eff6ff", text: "#1d4ed8" },
-          { label: "Resolved",    value: resolved,   bg: "#f0fdf4", text: "#16a34a" },
-        ].map(stat => (
-          <div key={stat.label} style={{ background: stat.bg, padding: "1rem", borderRadius: "12px", textAlign: "center" }}>
-            <div style={{ fontSize: "28px", fontWeight: "700", color: stat.text }}>{stat.value}</div>
-            <div style={{ color: stat.text, marginTop: "2px", fontSize: "13px" }}>{stat.label}</div>
+      <div className="container">
+        {/* Navbar */}
+        <div className="nav">
+          <div>
+            <h1 className="brand">🏙️ CiviAI</h1>
+            <p className="brand-sub">Admin Panel</p>
           </div>
-        ))}
-      </div>
+          <div className="nav-actions">
+            <button className="btn btn-blue" onClick={() => router.push(mapLink)}>🗺️ Full Map</button>
+            <button className="btn btn-red" onClick={handleLogout}>Logout</button>
+          </div>
+        </div>
 
-      {/* Filter Tabs */}
-      <div style={{ display: "flex", gap: "6px", marginBottom: "1rem", flexWrap: "wrap" }}>
-        {["all", "submitted", "under_review", "in_progress", "resolved"].map(status => (
-          <button key={status} onClick={() => setFilter(status)}
-            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #e5e7eb", cursor: "pointer", fontWeight: "600", fontSize: "12px", backgroundColor: filter === status ? "#16a34a" : "white", color: filter === status ? "white" : "#374151" }}>
-            {status.replace("_", " ")}
-          </button>
-        ))}
-      </div>
-
-      {/* Complaints Cards */}
-      {loading ? (
-        <p style={{ textAlign: "center", color: "#9ca3af" }}>Loading...</p>
-      ) : filtered.length === 0 ? (
-        <p style={{ textAlign: "center", color: "#9ca3af" }}>No complaints found!</p>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {filtered.map(c => (
-            <div key={c.complaint_id} style={{ background: "white", borderRadius: "12px", padding: "1rem", boxShadow: "0 2px 8px rgba(0,0,0,0.06)", border: "1px solid #e5e7eb" }}>
-
-              {/* Top row */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", marginBottom: "8px" }}>
-                <h3 style={{ margin: 0, fontSize: "15px", color: "#111827", fontWeight: "600", flex: 1 }}>{c.title}</h3>
-                <span style={{ backgroundColor: statusColor[c.status_id]?.bg, color: statusColor[c.status_id]?.text, padding: "3px 8px", borderRadius: "99px", fontSize: "11px", fontWeight: "600", whiteSpace: "nowrap", flexShrink: 0 }}>
-                  {c.status_id?.replace("_", " ")}
-                </span>
-              </div>
-
-              {/* Details */}
-              <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "10px" }}>
-                <p style={{ margin: "2px 0" }}>👤 {c.user_name || "Unknown"}</p>
-                <p style={{ margin: "2px 0" }}>🏷️ {c.category_id?.replace(/_/g, " ") || "N/A"}</p>
-                <p style={{ margin: "2px 0" }}>📍 {c.location || "No location"}</p>
-              </div>
-
-              {/* Buttons */}
-              <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
-                <button onClick={() => router.push(`/admin/complaint/${c.complaint_id}`)}
-                  style={{ flex: 1, padding: "8px", backgroundColor: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-                  👁️ View Details
-                </button>
-                {c.location && c.location.includes(",") && (
-                  <button onClick={() => router.push(`/admin/complaint/${c.complaint_id}`)}
-                    style={{ flex: 1, padding: "8px", backgroundColor: "#f0fdf4", color: "#16a34a", border: "1px solid #bbf7d0", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-                    🗺️ View on Map
-                  </button>
-                )}
-              </div>
-
-              {/* Status Update */}
-              <div>
-                <label style={{ fontSize: "12px", color: "#6b7280", display: "block", marginBottom: "4px" }}>Update Status:</label>
-                <select value={c.status_id} onChange={e => updateStatus(c.complaint_id, e.target.value)}
-                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #d1d5db", fontSize: "14px", cursor: "pointer", backgroundColor: "white", boxSizing: "border-box" }}>
-                  <option value="submitted">Submitted</option>
-                  <option value="under_review">Under Review</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="resolved">Resolved</option>
-                </select>
-              </div>
+        {/* Stats */}
+        <div className="stats-grid">
+          {stats.map(s => (
+            <div key={s.label} className="stat" style={{ background: s.bg }}>
+              <div className="stat-value" style={{ color: s.text }}>{s.value}</div>
+              <div className="stat-label" style={{ color: s.text }}>{s.label}</div>
             </div>
           ))}
         </div>
-      )}
+
+        {/* Category menu */}
+        <p className="muted" style={{ fontSize: "12px", fontWeight: 600, margin: "0 0 6px" }}>CATEGORY</p>
+        <div className="chips">
+          <button className={`chip ${category === "all" ? "active" : ""}`} onClick={() => selectCategory("all")}>
+            All ({total})
+          </button>
+          {CATEGORIES.map(cat => (
+            <button key={cat.id} className={`chip ${category === cat.id ? "active" : ""}`} onClick={() => selectCategory(cat.id)}>
+              {cat.short} ({categoryCounts[cat.id] || 0})
+            </button>
+          ))}
+        </div>
+
+        {/* Status filter + sort + map toggle */}
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", marginBottom: "0.75rem" }}>
+          <div className="chips" style={{ margin: 0, flex: 1, minWidth: "200px" }}>
+            {["all", ...STATUSES].map(s => (
+              <button key={s} className={`chip ${statusFilter === s ? "active" : ""}`} onClick={() => setStatusFilter(s)}>
+                {s === "all" ? "All status" : STATUS_LABEL[s]}
+              </button>
+            ))}
+          </div>
+          <select className="field-sm" style={{ width: "auto" }} value={sortBy} onChange={e => setSortBy(e.target.value)}>
+            <option value="newest">Sort: Newest</option>
+            <option value="priority">Sort: Priority (most votes)</option>
+          </select>
+          <button className="btn btn-green" onClick={() => setMapOpen(o => !o)}>
+            {mapOpen ? "🗺️ Hide Map" : "🗺️ Show Map"}
+          </button>
+        </div>
+
+        {/* Map for the selected category */}
+        {mapOpen && (
+          <div style={{ marginBottom: "1rem" }}>
+            <ComplaintMap
+              complaints={filtered}
+              height="45vh"
+              onOpen={(id) => router.push(`/admin/complaint/${id}`)}
+            />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginTop: "8px", fontSize: "12px" }} className="muted">
+              {Object.entries(PRIORITY).map(([key, p]) => (
+                <span key={key}><span style={{ color: p.color }}>●</span> {p.label}</span>
+              ))}
+              <span>Bigger dot = more votes</span>
+            </div>
+          </div>
+        )}
+
+        {/* Complaint cards */}
+        {loading ? (
+          <p className="muted" style={{ textAlign: "center" }}>Loading...</p>
+        ) : filtered.length === 0 ? (
+          <p className="muted" style={{ textAlign: "center" }}>No complaints found!</p>
+        ) : (
+          <div className="cards-grid">
+            {filtered.map(c => {
+              const st = STATUS_STYLE[c.status_id] || STATUS_STYLE.submitted;
+              const pr = PRIORITY[c.priority] || PRIORITY.low;
+              const dept = departments.find(d => d.id === c.department_id);
+              return (
+                <div key={c.complaint_id} className="card">
+                  <div className="row-between" style={{ marginBottom: "8px" }}>
+                    <h3 style={{ margin: 0, fontSize: "15px", color: "var(--text)", fontWeight: 600, flex: 1 }}>{c.title}</h3>
+                    <span className="badge" style={{ background: st.bg, color: st.text }}>
+                      {STATUS_LABEL[c.status_id] || c.status_id}
+                    </span>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
+                    <span className="badge" style={{ background: `${pr.color}22`, color: "var(--text)", border: `1px solid ${pr.color}66` }}>
+                      <span style={{ color: pr.color }}>●</span> {pr.label} priority
+                    </span>
+                    <span className="badge" style={{ background: "var(--gray-soft)", color: "var(--gray)" }}>
+                      👥 {c.vote_count || 1} citizen{(c.vote_count || 1) === 1 ? "" : "s"}
+                    </span>
+                  </div>
+
+                  <div className="muted" style={{ fontSize: "13px", marginBottom: "10px" }}>
+                    <p style={{ margin: "2px 0" }}>👤 {c.user_name || "Unknown"}</p>
+                    <p style={{ margin: "2px 0" }}>🏷️ {CATEGORIES.find(x => x.id === c.category_id)?.short || "N/A"}</p>
+                    <p style={{ margin: "2px 0" }}>📍 {c.location || "No location"}</p>
+                    <p style={{ margin: "2px 0" }}>🏢 {dept ? dept.name : "Not assigned to any department"}</p>
+                  </div>
+
+                  <div className="btn-row" style={{ marginBottom: "10px" }}>
+                    <button className="btn btn-blue" onClick={() => router.push(`/admin/complaint/${c.complaint_id}`)}>
+                      👁️ View Details
+                    </button>
+                    {c.latitude != null && (
+                      <button className="btn btn-green" onClick={() => router.push(`/admin/map?category=${c.category_id}`)}>
+                        🗺️ On Map
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="two-col">
+                    <div>
+                      <label className="muted" style={{ fontSize: "12px", display: "block", marginBottom: "4px" }}>Assign to:</label>
+                      <select className="field-sm" value={c.department_id || ""} onChange={e => assignDepartment(c.complaint_id, e.target.value)}>
+                        <option value="">— Not assigned —</option>
+                        {departments.map(d => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="muted" style={{ fontSize: "12px", display: "block", marginBottom: "4px" }}>Update status:</label>
+                      <select className="field-sm" value={c.status_id} onChange={e => updateStatus(c.complaint_id, e.target.value)}>
+                        {STATUSES.map(s => (
+                          <option key={s} value={s}>{STATUS_LABEL[s]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

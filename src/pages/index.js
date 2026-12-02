@@ -41,9 +41,9 @@ export default function HomePage() {
   const go = (id) => { setMenuOpen(false); document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }); };
 
   if (checking) return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "#f0fdf4" }}>
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "var(--bg-soft)" }}>
       <img src="/logo.png" alt="CiviAI" style={{ width: 160, marginBottom: 20 }} />
-      <div style={{ width: 40, height: 40, border: "4px solid #bbf7d0", borderTop: "4px solid #16a34a", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+      <div style={{ width: 40, height: 40, border: "4px solid var(--primary-border)", borderTop: "4px solid var(--primary)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
     </div>
   );
@@ -77,7 +77,7 @@ export default function HomePage() {
   ];
 
   return (
-    <div style={{ fontFamily: "Segoe UI,system-ui,sans-serif", color: "#111827", overflowX: "hidden" }}>
+    <div style={{ fontFamily: "Segoe UI,system-ui,sans-serif", color: "var(--text)", overflowX: "hidden" }}>
       <style>{`
         *{box-sizing:border-box;margin:0;padding:0}
         html{scroll-behavior:smooth}
@@ -88,8 +88,8 @@ export default function HomePage() {
         .gbtn:hover{background:#15803d;transform:translateY(-2px);box-shadow:0 6px 20px rgba(22,163,74,0.35)}
         .obtn{background:transparent;color:white;border:2px solid rgba(255,255,255,0.45);padding:14px 32px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;transition:all 0.2s}
         .obtn:hover{border-color:white;background:rgba(255,255,255,0.1)}
-        .card{background:white;border-radius:16px;padding:26px 22px;box-shadow:0 2px 14px rgba(0,0,0,0.06);border:1px solid #e5e7eb;transition:transform 0.2s,box-shadow 0.2s}
-        .card:hover{transform:translateY(-4px);box-shadow:0 8px 28px rgba(0,0,0,0.1)}
+        .hcard{background:var(--card);border-radius:16px;padding:26px 22px;box-shadow:var(--shadow);border:1px solid var(--border);transition:transform 0.2s,box-shadow 0.2s}
+        .hcard:hover{transform:translateY(-4px);box-shadow:0 8px 28px rgba(0,0,0,0.1)}
         ::-webkit-scrollbar{width:5px}
         ::-webkit-scrollbar-thumb{background:#16a34a;border-radius:99px}
         @media(max-width:900px){
@@ -113,33 +113,33 @@ export default function HomePage() {
       `}</style>
 
       {/* NAVBAR */}
-      <nav style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 999, background: scrolled ? "rgba(255,255,255,0.96)" : "transparent", backdropFilter: scrolled ? "blur(12px)" : "none", boxShadow: scrolled ? "0 2px 16px rgba(0,0,0,0.07)" : "none", transition: "all 0.3s", padding: "0 6vw" }}>
+      <nav style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 999, background: scrolled ? "var(--nav-bg)" : "transparent", backdropFilter: scrolled ? "blur(12px)" : "none", boxShadow: scrolled ? "0 2px 16px rgba(0,0,0,0.07)" : "none", transition: "all 0.3s", padding: "0 6vw" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", height: 64 }}>
           <div onClick={() => go("hero")} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontSize: 26 }}>🏙️</span>
-            <span style={{ fontSize: 20, fontWeight: 800, color: scrolled ? "#16a34a" : "white", letterSpacing: "-0.5px" }}>CiviAI</span>
+            <span style={{ fontSize: 20, fontWeight: 800, color: scrolled ? "var(--primary)" : "white", letterSpacing: "-0.5px" }}>CiviAI</span>
           </div>
           <div className="dnav" style={{ display: "flex", alignItems: "center", gap: 26 }}>
             {[["hero", "Home"], ["how", "How It Works"], ["features", "Features"], ["impact", "Impact"], ["about", "About"]].map(([id, l]) => (
-              <button key={id} onClick={() => go(id)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 15, fontWeight: 500, color: scrolled ? "#374151" : "white", transition: "color 0.2s", padding: "4px 0" }}
-                onMouseEnter={e => e.target.style.color = "#16a34a"} onMouseLeave={e => e.target.style.color = scrolled ? "#374151" : "white"}>
+              <button key={id} onClick={() => go(id)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 15, fontWeight: 500, color: scrolled ? "var(--gray)" : "white", transition: "color 0.2s", padding: "4px 0" }}
+                onMouseEnter={e => e.target.style.color = "var(--primary)"} onMouseLeave={e => e.target.style.color = scrolled ? "var(--gray)" : "white"}>
                 {l}
               </button>
             ))}
             <button className="gbtn" onClick={() => router.push("/auth/login")} style={{ padding: "9px 22px", fontSize: 14, borderRadius: 99 }}>Login</button>
           </div>
           <button className="hmb" onClick={() => setMenuOpen(!menuOpen)} style={{ display: "none", background: "none", border: "none", cursor: "pointer", flexDirection: "column", gap: 5, padding: 4 }}>
-            {[0, 1, 2].map(i => <span key={i} style={{ width: 24, height: 2.5, background: scrolled ? "#16a34a" : "white", borderRadius: 2, display: "block" }} />)}
+            {[0, 1, 2].map(i => <span key={i} style={{ width: 24, height: 2.5, background: scrolled ? "var(--primary)" : "white", borderRadius: 2, display: "block" }} />)}
           </button>
         </div>
         {menuOpen && (
-          <div style={{ background: "white", padding: "14px 6vw 22px", boxShadow: "0 8px 24px rgba(0,0,0,0.1)" }}>
+          <div style={{ background: "var(--card)", padding: "14px 6vw 22px", boxShadow: "0 8px 24px rgba(0,0,0,0.1)" }}>
             {[["hero", "Home"], ["how", "How It Works"], ["features", "Features"], ["impact", "Impact"], ["about", "About"]].map(([id, l]) => (
-              <button key={id} onClick={() => go(id)} style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "12px 0", fontSize: 16, fontWeight: 500, color: "#374151", cursor: "pointer", borderBottom: "1px solid #f3f4f6" }}>{l}</button>
+              <button key={id} onClick={() => go(id)} style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "12px 0", fontSize: 16, fontWeight: 500, color: "var(--gray)", cursor: "pointer", borderBottom: "1px solid var(--border)" }}>{l}</button>
             ))}
             <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
               <button className="gbtn" onClick={() => router.push("/auth/login")} style={{ flex: 1 }}>Login</button>
-              <button onClick={() => router.push("/auth/signup")} style={{ flex: 1, background: "#f0fdf4", color: "#16a34a", border: "2px solid #16a34a", padding: 14, borderRadius: 10, fontSize: 15, fontWeight: 700, cursor: "pointer" }}>Sign Up</button>
+              <button onClick={() => router.push("/auth/signup")} style={{ flex: 1, background: "var(--primary-soft)", color: "var(--primary)", border: "2px solid var(--primary)", padding: 14, borderRadius: 10, fontSize: 15, fontWeight: 700, cursor: "pointer" }}>Sign Up</button>
             </div>
           </div>
         )}
@@ -178,14 +178,14 @@ export default function HomePage() {
       </section>
 
       {/* STATS */}
-      <section style={{ background: "#f0fdf4", padding: "50px 6vw" }}>
+      <section style={{ background: "var(--bg-soft)", padding: "50px 6vw" }}>
         <div style={{ maxWidth: 1100, margin: "0 auto" }}>
           <div className="stat-g" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
-            {[{ v: "7", l: "Issue Categories", s: "Road, Water, Garbage & more" }, { v: "AI", l: "Auto Detection", s: "Imagga API powered" }, { v: "100%", l: "Free to Use", s: "No registration fee" }, { v: "Live", l: "Deployed & Running", s: "civiai-next.vercel.app" }].map((s, i) => (
-              <div key={i} className="card" style={{ textAlign: "center", border: "1px solid #dcfce7" }}>
-                <div style={{ fontSize: 32, fontWeight: 900, color: "#16a34a" }}>{s.v}</div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", marginTop: 6 }}>{s.l}</div>
-                <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 3 }}>{s.s}</div>
+            {[{ v: "7", l: "Issue Categories", s: "Road, Water, Garbage & more" }, { v: "AI", l: "Auto Detection", s: "Custom YOLO11 model" }, { v: "100%", l: "Free to Use", s: "No registration fee" }, { v: "Live", l: "Deployed & Running", s: "civiai-next.vercel.app" }].map((s, i) => (
+              <div key={i} className="hcard" style={{ textAlign: "center", border: "1px solid var(--primary-border)" }}>
+                <div style={{ fontSize: 32, fontWeight: 900, color: "var(--primary)" }}>{s.v}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text)", marginTop: 6 }}>{s.l}</div>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>{s.s}</div>
               </div>
             ))}
           </div>
@@ -193,20 +193,20 @@ export default function HomePage() {
       </section>
 
       {/* HOW IT WORKS */}
-      <section id="how" style={{ background: "white", padding: "76px 6vw" }}>
+      <section id="how" style={{ background: "var(--card)", padding: "76px 6vw" }}>
         <div id="how-s" data-obs style={{ maxWidth: 1100, margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: 50 }}>
-            <span style={{ background: "#dcfce7", color: "#16a34a", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>SIMPLE PROCESS</span>
+            <span style={{ background: "var(--primary-soft)", color: "var(--primary)", border: "1px solid var(--primary-border)", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>SIMPLE PROCESS</span>
             <h2 className="sh" style={{ fontSize: "2.2rem", fontWeight: 800, marginTop: 14, letterSpacing: "-0.5px" }}>How CiviAI Works</h2>
-            <p style={{ color: "#6b7280", marginTop: 10, fontSize: 15, maxWidth: 440, margin: "10px auto 0" }}>Three easy steps to report and resolve your civic issue</p>
+            <p style={{ color: "var(--muted)", marginTop: 10, fontSize: 15, maxWidth: 440, margin: "10px auto 0" }}>Three easy steps to report and resolve your civic issue</p>
           </div>
           <div className="steps-g" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 26 }}>
             {STEPS.map((s, i) => (
-              <div key={i} className="card" style={{ textAlign: "center", position: "relative", background: "#f0fdf4", border: "1px solid #bbf7d0", ...anim("how-s", i * 0.12) }}>
+              <div key={i} className="hcard" style={{ textAlign: "center", position: "relative", background: "var(--primary-soft)", border: "1px solid var(--primary-border)", ...anim("how-s", i * 0.12) }}>
                 <div style={{ position: "absolute", top: -15, left: "50%", transform: "translateX(-50%)", background: "#16a34a", color: "white", fontSize: 12, fontWeight: 800, padding: "3px 14px", borderRadius: 99 }}>{s.n}</div>
                 <div style={{ fontSize: 42, marginBottom: 12, marginTop: 10 }}>{s.icon}</div>
                 <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 10 }}>{s.title}</h3>
-                <p style={{ color: "#6b7280", fontSize: 14, lineHeight: 1.65 }}>{s.desc}</p>
+                <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.65 }}>{s.desc}</p>
               </div>
             ))}
           </div>
@@ -234,19 +234,19 @@ export default function HomePage() {
       </section>
 
       {/* FEATURES */}
-      <section id="features" style={{ background: "#f8fafc", padding: "76px 6vw" }}>
+      <section id="features" style={{ background: "var(--bg)", padding: "76px 6vw" }}>
         <div id="feat-s" data-obs style={{ maxWidth: 1100, margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: 50 }}>
-            <span style={{ background: "#dcfce7", color: "#16a34a", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>FEATURES</span>
+            <span style={{ background: "var(--primary-soft)", color: "var(--primary)", border: "1px solid var(--primary-border)", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>FEATURES</span>
             <h2 className="sh" style={{ fontSize: "2.2rem", fontWeight: 800, marginTop: 14, letterSpacing: "-0.5px" }}>Everything You Need</h2>
-            <p style={{ color: "#6b7280", marginTop: 10, fontSize: 15 }}>Built for Pakistani citizens and municipal authorities</p>
+            <p style={{ color: "var(--muted)", marginTop: 10, fontSize: 15 }}>Built for Pakistani citizens and municipal authorities</p>
           </div>
           <div className="feat-g" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 20 }}>
             {FEATURES.map((f, i) => (
-              <div key={i} className="card" style={{ ...anim("feat-s", i * 0.08) }}>
+              <div key={i} className="hcard" style={{ ...anim("feat-s", i * 0.08) }}>
                 <div style={{ fontSize: 32, marginBottom: 12 }}>{f.icon}</div>
                 <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{f.title}</h3>
-                <p style={{ color: "#6b7280", fontSize: 14, lineHeight: 1.65 }}>{f.desc}</p>
+                <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.65 }}>{f.desc}</p>
               </div>
             ))}
           </div>
@@ -275,26 +275,26 @@ export default function HomePage() {
       </section>
 
       {/* ABOUT */}
-      <section id="about" style={{ background: "white", padding: "76px 6vw" }}>
+      <section id="about" style={{ background: "var(--card)", padding: "76px 6vw" }}>
         <div id="about-s" data-obs style={{ maxWidth: 840, margin: "0 auto", textAlign: "center", ...anim("about-s") }}>
-          <span style={{ background: "#dcfce7", color: "#16a34a", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>ABOUT THE PROJECT</span>
+          <span style={{ background: "var(--primary-soft)", color: "var(--primary)", border: "1px solid var(--primary-border)", padding: "4px 16px", borderRadius: 99, fontSize: 12, fontWeight: 700 }}>ABOUT THE PROJECT</span>
           <h2 className="sh" style={{ fontSize: "2rem", fontWeight: 800, marginTop: 14, letterSpacing: "-0.5px" }}>Built at The Superior University</h2>
-          <p style={{ color: "#6b7280", fontSize: 15, lineHeight: 1.8, marginTop: 16, maxWidth: 620, margin: "16px auto 0" }}>
+          <p style={{ color: "var(--muted)", fontSize: 15, lineHeight: 1.8, marginTop: 16, maxWidth: 620, margin: "16px auto 0" }}>
             CiviAI is a Final Year Project developed by BSSE students at The Superior University Lahore (2026–2027). The system addresses the critical gap in civic infrastructure management in Pakistani urban areas through AI-powered, transparent complaint management.
           </p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 34, flexWrap: "wrap" }}>
             {[{ l: "Project ID", v: "BSSE-FYP-F26-024" }, { l: "Supervisor", v: "Mr. Umer Khalil" }, { l: "University", v: "Superior University" }, { l: "Program", v: "BSSE 2026–2027" }].map((b, i) => (
-              <div key={i} style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: "13px 20px", minWidth: 145 }}>
-                <div style={{ fontSize: 11, color: "#9ca3af", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>{b.l}</div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: "#16a34a", marginTop: 4 }}>{b.v}</div>
+              <div key={i} style={{ background: "var(--primary-soft)", border: "1px solid var(--primary-border)", borderRadius: 12, padding: "13px 20px", minWidth: 145 }}>
+                <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>{b.l}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--primary)", marginTop: 4 }}>{b.v}</div>
               </div>
             ))}
           </div>
           <div style={{ marginTop: 40 }}>
-            <div style={{ fontSize: 12, color: "#9ca3af", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 12 }}>Built With</div>
+            <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 12 }}>Built With</div>
             <div style={{ display: "flex", gap: 9, justifyContent: "center", flexWrap: "wrap" }}>
-              {["Next.js 16", "Supabase", "PostgreSQL", "Python Flask", "Imagga AI", "Leaflet.js", "Vercel"].map((t, i) => (
-                <span key={i} style={{ background: "#f3f4f6", color: "#374151", padding: "6px 14px", borderRadius: 99, fontSize: 13, fontWeight: 600 }}>{t}</span>
+              {["Next.js 16", "Supabase", "PostgreSQL", "Python Flask", "YOLO11 (Ultralytics)", "Leaflet.js", "Vercel"].map((t, i) => (
+                <span key={i} style={{ background: "var(--gray-soft)", color: "var(--gray)", padding: "6px 14px", borderRadius: 99, fontSize: 13, fontWeight: 600 }}>{t}</span>
               ))}
             </div>
           </div>

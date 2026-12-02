@@ -1,52 +1,30 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/router";
+import dynamic from "next/dynamic";
 import { supabase } from "../../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
-import dynamic from "next/dynamic";
+import {
+  CATEGORIES, STATUSES, STATUS_LABEL, STATUS_STYLE, PRIORITY, parseLatLng, toastOptions,
+} from "@/lib/constants";
 
-const MapContainer = dynamic(
-  () => import("react-leaflet").then((m) => m.MapContainer),
-  { ssr: false }
-);
-const TileLayer = dynamic(
-  () => import("react-leaflet").then((m) => m.TileLayer),
-  { ssr: false }
-);
-const Marker = dynamic(
-  () => import("react-leaflet").then((m) => m.Marker),
-  { ssr: false }
-);
-const Popup = dynamic(
-  () => import("react-leaflet").then((m) => m.Popup),
-  { ssr: false }
-);
-
-const statusColor = {
-  submitted:    { bg: "#f3f4f6", text: "#374151" },
-  under_review: { bg: "#fefce8", text: "#ca8a04" },
-  in_progress:  { bg: "#eff6ff", text: "#1d4ed8" },
-  resolved:     { bg: "#f0fdf4", text: "#16a34a" },
-};
+const ComplaintMap = dynamic(() => import("@/components/ComplaintMap"), {
+  ssr: false,
+  loading: () => <p className="muted" style={{ textAlign: "center", padding: "2rem" }}>Loading map...</p>,
+});
 
 export default function AdminComplaintDetail() {
   const router = useRouter();
   const { id } = router.query;
   const [complaint, setComplaint] = useState(null);
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
-  const [leafletLoaded, setLeafletLoaded] = useState(false);
 
   useEffect(() => {
-    if (id) fetchComplaint();
-    import("leaflet").then((L) => {
-      delete L.Icon.Default.prototype._getIconUrl;
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-        iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-        shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-      });
-      setLeafletLoaded(true);
-    });
+    if (id) {
+      fetchComplaint();
+      fetchDepartments();
+    }
   }, [id]);
 
   const fetchComplaint = async () => {
@@ -65,125 +43,148 @@ export default function AdminComplaintDetail() {
     setLoading(false);
   };
 
+  const fetchDepartments = async () => {
+    const { data } = await supabase.from("departments").select("*").order("name");
+    setDepartments(data || []);
+  };
+
   const updateStatus = async (newStatus) => {
     setUpdating(true);
-    try {
-      await supabase
-        .from("complaints")
-        .update({ status_id: newStatus, updated_at: new Date().toISOString() })
-        .eq("complaint_id", id);
+    const { error } = await supabase
+      .from("complaints")
+      .update({ status_id: newStatus, updated_at: new Date().toISOString() })
+      .eq("complaint_id", id);
+    if (error) toast.error("Failed to update!");
+    else {
       setComplaint(prev => ({ ...prev, status_id: newStatus }));
       toast.success("Status updated!");
-    } catch (error) {
-      toast.error("Failed to update!");
     }
     setUpdating(false);
   };
 
-  const parseLocation = (locationStr) => {
-    const parts = locationStr.split(",");
-    return [parseFloat(parts[0]), parseFloat(parts[1])];
+  const assignDepartment = async (departmentId) => {
+    const { error } = await supabase
+      .from("complaints")
+      .update({ department_id: departmentId || null, updated_at: new Date().toISOString() })
+      .eq("complaint_id", id);
+    if (error) { toast.error("Failed to assign department!"); return; }
+    setComplaint(prev => ({ ...prev, department_id: departmentId || null }));
+    toast.success(departmentId ? "Department assigned!" : "Assignment removed");
   };
 
-  const hasLocation = complaint?.location && complaint.location.includes(",");
-
-  if (loading) return (
-    <div style={{ textAlign: "center", marginTop: "4rem", color: "#6b7280" }}>Loading...</div>
+  if (loading || !complaint) return (
+    <div className="muted" style={{ textAlign: "center", marginTop: "4rem" }}>Loading...</div>
   );
 
+  const st = STATUS_STYLE[complaint.status_id] || STATUS_STYLE.submitted;
+  const pr = PRIORITY[complaint.priority] || PRIORITY.low;
+  const cat = CATEGORIES.find(c => c.id === complaint.category_id);
+  const dept = departments.find(d => d.id === complaint.department_id);
+  const hasLocation = !!parseLatLng(complaint);
+
+  const details = [
+    { label: "Citizen", value: complaint.user_name || "Unknown", icon: "👤" },
+    { label: "Email", value: complaint.user_email || "N/A", icon: "📧" },
+    { label: "Category", value: cat?.label || "N/A", icon: "🏷️" },
+    { label: "Location", value: complaint.location || "No location", icon: "📍" },
+    { label: "Citizens affected", value: `${complaint.vote_count || 1}`, icon: "👥" },
+    { label: "Department", value: dept ? dept.name : "Not assigned", icon: "🏢" },
+  ];
+
   return (
-    <div style={{ minHeight: "100vh", backgroundColor: "#f8fafc", padding: "1rem", boxSizing: "border-box" }}>
-      <Toaster position="top-right" />
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <div className="page">
+      <Toaster position="top-right" toastOptions={toastOptions} />
 
-      {/* Navbar */}
-      <div style={{ background: "white", padding: "0.75rem 1rem", borderRadius: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-        <div>
-          <h1 style={{ color: "#16a34a", margin: 0, fontSize: "18px" }}>🏙️ CiviAI</h1>
-          <p style={{ margin: 0, fontSize: "12px", color: "#6b7280" }}>Complaint Detail</p>
-        </div>
-        <button onClick={() => router.push("/admin/dashboard")}
-          style={{ backgroundColor: "#f3f4f6", color: "#374151", border: "none", padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-          ← Back
-        </button>
-      </div>
-
-      {/* Complaint Info */}
-      <div style={{ background: "white", borderRadius: "16px", padding: "1.25rem", marginBottom: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-
-        {/* Title + Status */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", marginBottom: "1rem" }}>
-          <h2 style={{ margin: 0, fontSize: "18px", color: "#111827", flex: 1 }}>{complaint.title}</h2>
-          <span style={{ backgroundColor: statusColor[complaint.status_id]?.bg, color: statusColor[complaint.status_id]?.text, padding: "4px 10px", borderRadius: "99px", fontSize: "12px", fontWeight: "600", whiteSpace: "nowrap", flexShrink: 0 }}>
-            {complaint.status_id?.replace("_", " ")}
-          </span>
-        </div>
-
-        {/* Details Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "1rem" }}>
-          {[
-            { label: "Citizen",  value: complaint.user_name || "Unknown", icon: "👤" },
-            { label: "Email",    value: complaint.user_email || "N/A",    icon: "📧" },
-            { label: "Category", value: complaint.category_id?.replace(/_/g, " ") || "N/A", icon: "🏷️" },
-            { label: "Location", value: complaint.location || "No location", icon: "📍" },
-          ].map(item => (
-            <div key={item.label} style={{ backgroundColor: "#f9fafb", borderRadius: "10px", padding: "10px" }}>
-              <p style={{ margin: "0 0 2px", fontSize: "11px", color: "#9ca3af", fontWeight: "600", textTransform: "uppercase" }}>{item.icon} {item.label}</p>
-              <p style={{ margin: 0, fontSize: "13px", color: "#111827", fontWeight: "500", wordBreak: "break-all" }}>{item.value}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Description */}
-        {complaint.description && (
-          <div style={{ backgroundColor: "#f9fafb", borderRadius: "10px", padding: "10px", marginBottom: "1rem" }}>
-            <p style={{ margin: "0 0 4px", fontSize: "11px", color: "#9ca3af", fontWeight: "600", textTransform: "uppercase" }}>📝 Description</p>
-            <p style={{ margin: 0, fontSize: "13px", color: "#374151", lineHeight: "1.6" }}>{complaint.description}</p>
+      <div className="container" style={{ maxWidth: "900px" }}>
+        {/* Navbar */}
+        <div className="nav">
+          <div>
+            <h1 className="brand" style={{ fontSize: "18px" }}>🏙️ CiviAI</h1>
+            <p className="brand-sub">Complaint Detail</p>
           </div>
-        )}
+          <div className="nav-actions">
+            <button className="btn" onClick={() => router.push("/admin/dashboard")}>← Back</button>
+          </div>
+        </div>
 
-        {/* Status Update */}
-        <div>
-          <p style={{ margin: "0 0 6px", fontSize: "12px", color: "#6b7280", fontWeight: "600" }}>Update Status:</p>
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-            {["submitted", "under_review", "in_progress", "resolved"].map(status => (
-              <button key={status} onClick={() => updateStatus(status)}
-                disabled={updating || complaint.status_id === status}
-                style={{ padding: "8px 14px", borderRadius: "8px", border: "1px solid #e5e7eb", cursor: complaint.status_id === status ? "default" : "pointer", fontWeight: "600", fontSize: "12px", backgroundColor: complaint.status_id === status ? "#16a34a" : "white", color: complaint.status_id === status ? "white" : "#374151", opacity: updating ? 0.6 : 1 }}>
-                {status.replace("_", " ")}
-              </button>
+        {/* Complaint Info */}
+        <div className="card" style={{ padding: "1.25rem", marginBottom: "1rem" }}>
+          {/* Title + Status */}
+          <div className="row-between" style={{ marginBottom: "0.75rem" }}>
+            <h2 style={{ margin: 0, fontSize: "18px", color: "var(--text)", flex: 1 }}>{complaint.title}</h2>
+            <span className="badge" style={{ background: st.bg, color: st.text, fontSize: "12px", padding: "4px 10px" }}>
+              {STATUS_LABEL[complaint.status_id] || complaint.status_id}
+            </span>
+          </div>
+
+          <div style={{ marginBottom: "1rem" }}>
+            <span className="badge" style={{ background: `${pr.color}22`, color: "var(--text)", border: `1px solid ${pr.color}66`, fontSize: "12px", padding: "4px 10px" }}>
+              <span style={{ color: pr.color }}>●</span> {pr.label} priority
+            </span>
+          </div>
+
+          {/* Photo */}
+          {complaint.image_url && (
+            <img src={complaint.image_url} alt="Reported issue" style={{ width: "100%", maxHeight: "320px", objectFit: "cover", borderRadius: "12px", marginBottom: "1rem", border: "1px solid var(--border)" }} />
+          )}
+
+          {/* Details Grid */}
+          <div className="two-col" style={{ gap: "10px", marginBottom: "1rem" }}>
+            {details.map(item => (
+              <div key={item.label} style={{ backgroundColor: "var(--gray-soft)", borderRadius: "10px", padding: "10px" }}>
+                <p className="muted" style={{ margin: "0 0 2px", fontSize: "11px", fontWeight: 600, textTransform: "uppercase" }}>{item.icon} {item.label}</p>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--text)", fontWeight: 500, wordBreak: "break-word" }}>{item.value}</p>
+              </div>
             ))}
           </div>
-        </div>
-      </div>
 
-      {/* Map */}
-      {hasLocation && leafletLoaded ? (
-        <div style={{ background: "white", borderRadius: "16px", padding: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-          <h3 style={{ margin: "0 0 0.75rem", fontSize: "15px", color: "#111827" }}>🗺️ Complaint Location</h3>
-          <div style={{ borderRadius: "12px", overflow: "hidden", height: "300px" }}>
-            <MapContainer center={parseLocation(complaint.location)} zoom={15} style={{ height: "100%", width: "100%" }}>
-              <TileLayer
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                attribution='&copy; OpenStreetMap contributors'
-              />
-              <Marker position={parseLocation(complaint.location)}>
-                <Popup>
-                  <div style={{ fontSize: "13px" }}>
-                    <strong>{complaint.title}</strong><br />
-                    <span style={{ textTransform: "capitalize" }}>{complaint.category_id?.replace(/_/g, " ")}</span><br />
-                    <span style={{ color: statusColor[complaint.status_id]?.text, fontWeight: "600" }}>● {complaint.status_id?.replace("_", " ")}</span>
-                  </div>
-                </Popup>
-              </Marker>
-            </MapContainer>
+          {/* Description */}
+          {complaint.description && (
+            <div style={{ backgroundColor: "var(--gray-soft)", borderRadius: "10px", padding: "10px", marginBottom: "1rem" }}>
+              <p className="muted" style={{ margin: "0 0 4px", fontSize: "11px", fontWeight: 600, textTransform: "uppercase" }}>📝 Description</p>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--text)", lineHeight: 1.6 }}>{complaint.description}</p>
+            </div>
+          )}
+
+          {/* Assign department */}
+          <div style={{ marginBottom: "1rem" }}>
+            <p className="muted" style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600 }}>Assign to department:</p>
+            <select className="field-sm" value={complaint.department_id || ""} onChange={e => assignDepartment(e.target.value)}>
+              <option value="">— Not assigned —</option>
+              {departments.map(d => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Status Update */}
+          <div>
+            <p className="muted" style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600 }}>Update status:</p>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              {STATUSES.map(status => (
+                <button key={status} onClick={() => updateStatus(status)}
+                  disabled={updating || complaint.status_id === status}
+                  className={`chip ${complaint.status_id === status ? "active" : ""}`}
+                  style={{ padding: "8px 14px", opacity: updating ? 0.6 : 1 }}>
+                  {STATUS_LABEL[status]}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      ) : (
-        <div style={{ background: "white", borderRadius: "16px", padding: "1.5rem", textAlign: "center", color: "#9ca3af", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-          📍 No location data available for this complaint
-        </div>
-      )}
+
+        {/* Map */}
+        {hasLocation ? (
+          <div className="card">
+            <h3 style={{ margin: "0 0 0.75rem", fontSize: "15px", color: "var(--text)" }}>🗺️ Complaint Location</h3>
+            <ComplaintMap complaints={[complaint]} height="320px" />
+          </div>
+        ) : (
+          <div className="card muted" style={{ textAlign: "center", padding: "1.5rem" }}>
+            📍 No location data available for this complaint
+          </div>
+        )}
+      </div>
     </div>
   );
 }

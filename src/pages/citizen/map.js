@@ -1,130 +1,129 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
+import dynamic from "next/dynamic";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
-import dynamic from "next/dynamic";
+import { CATEGORIES, PRIORITY, parseLatLng, toastOptions } from "@/lib/constants";
+import { castVote } from "@/lib/votes";
 
-const MapContainer = dynamic(
-  () => import("react-leaflet").then((m) => m.MapContainer),
-  { ssr: false }
-);
-const TileLayer = dynamic(
-  () => import("react-leaflet").then((m) => m.TileLayer),
-  { ssr: false }
-);
-const Marker = dynamic(
-  () => import("react-leaflet").then((m) => m.Marker),
-  { ssr: false }
-);
-const Popup = dynamic(
-  () => import("react-leaflet").then((m) => m.Popup),
-  { ssr: false }
-);
+const ComplaintMap = dynamic(() => import("@/components/ComplaintMap"), {
+  ssr: false,
+  loading: () => <p className="muted" style={{ textAlign: "center", padding: "2rem" }}>Loading map...</p>,
+});
 
-const statusColor = {
-  submitted:    "#6b7280",
-  under_review: "#ca8a04",
-  in_progress:  "#1d4ed8",
-  resolved:     "#16a34a",
-};
-
-export default function MapPage() {
+export default function CitizenMapPage() {
   const router = useRouter();
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [leafletLoaded, setLeafletLoaded] = useState(false);
+  const [category, setCategory] = useState("all");
+  const [userId, setUserId] = useState(null);
+  const [votedIds, setVotedIds] = useState(new Set());
 
   useEffect(() => {
-    fetchComplaints();
-    import("leaflet").then((L) => {
-      delete L.Icon.Default.prototype._getIconUrl;
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-        iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-        shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-      });
-      setLeafletLoaded(true);
-    });
+    init();
   }, []);
+
+  const init = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      setUserId(session.user.id);
+      const { data: mine } = await supabase
+        .from("complaint_votes")
+        .select("complaint_id")
+        .eq("user_id", session.user.id);
+      setVotedIds(new Set((mine || []).map(m => m.complaint_id)));
+    }
+    fetchComplaints();
+  };
 
   const fetchComplaints = async () => {
     try {
-      const { data, error } = await supabase
-        .from("complaints")
-        .select("*");
+      const { data, error } = await supabase.from("complaints").select("*");
       if (error) throw error;
-      setComplaints((data || []).filter(c => c.location && c.location.includes(",")));
+      setComplaints((data || []).filter(c => parseLatLng(c)));
     } catch (error) {
       toast.error("Error loading map data");
     }
     setLoading(false);
   };
 
-  const parseLocation = (locationStr) => {
-    const parts = locationStr.split(",");
-    return [parseFloat(parts[0]), parseFloat(parts[1])];
+  const handleVote = async (complaintId) => {
+    const { error } = await castVote(complaintId);
+    if (error) {
+      toast.error(error.code === "23505" ? "You have already voted on this issue" : "Vote failed: " + error.message);
+      return;
+    }
+    toast.success("Vote added! Thanks for confirming this issue.");
+    setVotedIds(prev => new Set(prev).add(complaintId));
+    fetchComplaints();
   };
 
-  const defaultCenter = [31.5204, 74.3587];
+  const counts = useMemo(() => {
+    const m = {};
+    complaints.forEach(c => { m[c.category_id] = (m[c.category_id] || 0) + 1; });
+    return m;
+  }, [complaints]);
+
+  const filtered = complaints.filter(c => category === "all" || c.category_id === category);
 
   return (
-    <div style={{ minHeight: "100vh", backgroundColor: "#f0fdf4", padding: "1rem", boxSizing: "border-box" }}>
-      <Toaster position="top-right" />
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <div className="page">
+      <Toaster position="top-right" toastOptions={toastOptions} />
 
-      {/* Navbar */}
-      <div style={{ background: "white", padding: "0.75rem 1rem", borderRadius: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-        <h1 style={{ color: "#16a34a", margin: 0, fontSize: "20px" }}>🏙️ CiviAI</h1>
-        <button onClick={() => router.push("/citizen/dashboard")}
-          style={{ backgroundColor: "#f3f4f6", color: "#374151", border: "none", padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-          ← Back
-        </button>
-      </div>
-
-      {/* Header */}
-      <div style={{ marginBottom: "1rem" }}>
-        <h2 style={{ color: "#111827", margin: "0 0 4px", fontSize: "18px" }}>🗺️ Complaints Map</h2>
-        <p style={{ color: "#6b7280", margin: 0, fontSize: "14px" }}>{complaints.length} complaints with location data</p>
-      </div>
-
-      {/* Map */}
-      {loading || !leafletLoaded ? (
-        <p style={{ textAlign: "center", color: "#9ca3af" }}>Loading map...</p>
-      ) : (
-        <div style={{ borderRadius: "16px", overflow: "hidden", boxShadow: "0 4px 20px rgba(0,0,0,0.1)", height: "60vh", minHeight: "300px" }}>
-          <MapContainer center={defaultCenter} zoom={12} style={{ height: "100%", width: "100%" }}>
-            <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution='&copy; OpenStreetMap contributors'
-            />
-            {complaints.map(complaint => {
-              try {
-                const position = parseLocation(complaint.location);
-                return (
-                  <Marker key={complaint.complaint_id} position={position}>
-                    <Popup>
-                      <div style={{ minWidth: "140px", fontSize: "13px" }}>
-                        <strong>{complaint.title}</strong><br />
-                        <span style={{ textTransform: "capitalize" }}>{complaint.category_id?.replace(/_/g, " ")}</span><br />
-                        <span style={{ fontWeight: "600", color: statusColor[complaint.status_id] || "#6b7280" }}>● {complaint.status_id?.replace("_", " ")}</span><br />
-                        <span style={{ color: "#9ca3af" }}>By: {complaint.user_name}</span>
-                      </div>
-                    </Popup>
-                  </Marker>
-                );
-              } catch { return null; }
-            })}
-          </MapContainer>
+      <div className="container">
+        {/* Navbar */}
+        <div className="nav">
+          <h1 className="brand">🏙️ CiviAI</h1>
+          <div className="nav-actions">
+            <button className="btn" onClick={() => router.push("/citizen/dashboard")}>← Back</button>
+          </div>
         </div>
-      )}
 
-      {/* Legend */}
-      <div style={{ background: "white", padding: "0.75rem 1rem", borderRadius: "12px", marginTop: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-        <p style={{ margin: "0 0 8px", fontWeight: "600", fontSize: "13px", color: "#374151" }}>Legend:</p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
-          {Object.entries(statusColor).map(([status, color]) => (
-            <span key={status} style={{ fontSize: "13px", color }}>● {status.replace("_", " ")}</span>
+        {/* Header */}
+        <div style={{ marginBottom: "1rem" }}>
+          <h2 className="section-title">🗺️ Complaints Map</h2>
+          <p className="muted" style={{ margin: 0, fontSize: "14px" }}>
+            {filtered.length} complaints shown. Tap a dot and vote if you see the same problem.
+          </p>
+        </div>
+
+        {/* Category filter */}
+        <div className="chips">
+          <button className={`chip ${category === "all" ? "active" : ""}`} onClick={() => setCategory("all")}>
+            All ({complaints.length})
+          </button>
+          {CATEGORIES.map(cat => (
+            <button key={cat.id} className={`chip ${category === cat.id ? "active" : ""}`} onClick={() => setCategory(cat.id)}>
+              {cat.short} ({counts[cat.id] || 0})
+            </button>
           ))}
+        </div>
+
+        {/* Map */}
+        {loading ? (
+          <p className="muted" style={{ textAlign: "center" }}>Loading map...</p>
+        ) : (
+          <ComplaintMap
+            complaints={filtered}
+            height="65vh"
+            currentUserId={userId}
+            votedIds={votedIds}
+            onVote={handleVote}
+          />
+        )}
+
+        {/* Legend */}
+        <div className="card" style={{ marginTop: "1rem", padding: "0.75rem 1rem" }}>
+          <p style={{ margin: "0 0 8px", fontWeight: 600, fontSize: "13px", color: "var(--text)" }}>Legend (priority from citizen votes):</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "14px", fontSize: "13px", color: "var(--text)" }}>
+            {Object.entries(PRIORITY).map(([key, p]) => (
+              <span key={key}><span style={{ color: p.color, fontSize: "16px" }}>●</span> {p.label}</span>
+            ))}
+            <span><span style={{ color: "#9ca3af", fontSize: "16px" }}>●</span> Resolved</span>
+          </div>
+          <p className="muted" style={{ margin: "8px 0 0", fontSize: "12px" }}>
+            Bigger dot = more citizens voted. More votes means higher priority for the authorities.
+          </p>
         </div>
       </div>
     </div>

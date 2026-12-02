@@ -1,17 +1,8 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/router";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
-
-const categories = [
-  { id: "road_damage", label: "🛣️ Road Damage / Pothole" },
-  { id: "garbage", label: "🗑️ Garbage Overflow" },
-  { id: "streetlight", label: "💡 Broken Streetlight" },
-  { id: "water_leakage", label: "💧 Water Leakage" },
-  { id: "sewer_blockage", label: "🚧 Sewer Blockage" },
-  { id: "illegal_dumping", label: "⚠️ Illegal Dumping" },
-  { id: "other", label: "📋 Other Issue" },
-];
+import { CATEGORIES, STATUS_LABEL, STATUS_STYLE, parseLatLng } from "@/lib/constants";
 
 export default function SubmitComplaintPage() {
   const router = useRouter();
@@ -24,6 +15,9 @@ export default function SubmitComplaintPage() {
   const [loading, setLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiStep, setAiStep] = useState("");
+  const [nearby, setNearby] = useState([]);
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [forceNew, setForceNew] = useState(false);
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
 
@@ -72,16 +66,62 @@ export default function SubmitComplaintPage() {
     if (!navigator.geolocation) { toast.error("Geolocation not supported"); return; }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLocation(`${pos.coords.latitude}, ${pos.coords.longitude}`);
+        setLocation(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`);
         toast.success("Location captured!");
       },
       () => toast.error("Could not get location")
     );
   };
 
+  // Duplicate check: look for the same category within 100 m of this location.
+  useEffect(() => {
+    const pos = parseLatLng({ location });
+    setForceNew(false);
+    if (!category || !pos) { setNearby([]); return; }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setNearbyLoading(true);
+      const { data, error } = await supabase.rpc("find_nearby_complaints", {
+        p_lat: pos[0],
+        p_lng: pos[1],
+        p_category: category,
+        p_radius_m: 100,
+      });
+      if (cancelled) return;
+      setNearby(error || !data ? [] : data);
+      setNearbyLoading(false);
+    }, 500);
+
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [category, location]);
+
+  const handleVote = async (complaintId) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { router.push("/auth/login"); return; }
+
+    const { error } = await supabase
+      .from("complaint_votes")
+      .insert({ complaint_id: complaintId, user_id: session.user.id });
+
+    if (error) {
+      toast.error(error.code === "23505" ? "You have already voted on this issue" : "Vote failed: " + error.message);
+      return;
+    }
+    toast.success("Vote added! Thanks for confirming this issue.");
+    setNearby(list => list.map(n =>
+      n.complaint_id === complaintId ? { ...n, has_voted: true, vote_count: (n.vote_count || 1) + 1 } : n
+    ));
+    setTimeout(() => router.push("/citizen/dashboard"), 1500);
+  };
+
+  const hasDuplicates = nearby.length > 0;
+  const canSubmit = !hasDuplicates || forceNew;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!category) { toast.error("Please select a category!"); return; }
+    if (!canSubmit) { toast.error("Please vote on the existing report or choose 'different issue'."); return; }
     setLoading(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -93,16 +133,21 @@ export default function SubmitComplaintPage() {
         .eq("uid", session.user.id)
         .single();
 
-      await supabase.from("complaints").insert({
+      const pos = parseLatLng({ location });
+
+      const { error } = await supabase.from("complaints").insert({
         title,
         description,
         category_id: category,
         location,
+        latitude: pos ? pos[0] : null,
+        longitude: pos ? pos[1] : null,
         user_id: session.user.id,
         user_name: userData?.name,
         user_email: userData?.email,
         status_id: "submitted",
       });
+      if (error) throw error;
 
       toast.success("Complaint submitted!");
       router.push("/citizen/dashboard");
@@ -113,126 +158,167 @@ export default function SubmitComplaintPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", backgroundColor: "#f0fdf4", padding: "1rem", boxSizing: "border-box" }}>
-      <Toaster position="top-right" />
+    <div className="page">
+      <Toaster position="top-right" toastOptions={{ style: { background: "var(--card)", color: "var(--text)", border: "1px solid var(--border)" } }} />
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
-        .ai-spinner { width:40px; height:40px; border:4px solid #bbf7d0; border-top:4px solid #16a34a; border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 10px; }
+        .ai-spinner { width:40px; height:40px; border:4px solid var(--primary-border); border-top:4px solid var(--primary); border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 10px; }
         .ai-pulse { animation:pulse 1.2s ease-in-out infinite; }
       `}</style>
 
-      {/* Navbar */}
-      <div style={{ background: "white", padding: "0.75rem 1rem", borderRadius: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", boxShadow: "0 2px 10px rgba(0,0,0,0.08)" }}>
-        <h1 style={{ color: "#16a34a", margin: 0, fontSize: "20px" }}>🏙️ CiviAI</h1>
-        <button onClick={() => router.push("/citizen/dashboard")}
-          style={{ backgroundColor: "#f3f4f6", color: "#374151", border: "none", padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px" }}>
-          ← Back
-        </button>
-      </div>
+      <div className="container-sm">
+        {/* Navbar */}
+        <div className="nav">
+          <h1 className="brand">🏙️ CiviAI</h1>
+          <div className="nav-actions">
+            <button className="btn" onClick={() => router.push("/citizen/dashboard")}>← Back</button>
+          </div>
+        </div>
 
-      {/* Form */}
-      <div style={{ background: "white", padding: "1.25rem", borderRadius: "16px", boxShadow: "0 2px 10px rgba(0,0,0,0.08)", maxWidth: "600px", margin: "0 auto", boxSizing: "border-box" }}>
-        <h2 style={{ margin: "0 0 1.25rem", color: "#111827", fontSize: "18px" }}>Report an Issue</h2>
+        {/* Form */}
+        <div className="card" style={{ padding: "1.25rem" }}>
+          <h2 className="section-title" style={{ marginBottom: "1.25rem" }}>Report an Issue</h2>
 
-        <form onSubmit={handleSubmit}>
-          {/* Image Upload */}
-          <div style={{ marginBottom: "14px" }}>
-            <label style={{ display: "block", marginBottom: "8px", fontWeight: "500", fontSize: "14px" }}>Upload Photo</label>
-            <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={handleImageChange} style={{ display: "none" }} />
-            <input ref={galleryRef} type="file" accept="image/*" onChange={handleImageChange} style={{ display: "none" }} />
-            <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
-              <button type="button" onClick={() => cameraRef.current.click()}
-                style={{ flex: 1, padding: "12px", backgroundColor: "#f0fdf4", color: "#16a34a", border: "2px solid #86efac", borderRadius: "10px", cursor: "pointer", fontWeight: "600", fontSize: "14px" }}>
-                📷 Take Photo
-              </button>
-              <button type="button" onClick={() => galleryRef.current.click()}
-                style={{ flex: 1, padding: "12px", backgroundColor: "#eff6ff", color: "#1d4ed8", border: "2px solid #93c5fd", borderRadius: "10px", cursor: "pointer", fontWeight: "600", fontSize: "14px" }}>
-                🖼️ Gallery
-              </button>
-            </div>
-            {imagePreview ? (
-              <div style={{ position: "relative" }}>
-                <img src={imagePreview} alt="preview" style={{ width: "100%", height: "200px", objectFit: "cover", borderRadius: "10px", border: "2px solid #bbf7d0" }} />
-                <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); setCategory(""); setAiStep(""); }}
-                  style={{ position: "absolute", top: "8px", right: "8px", backgroundColor: "#ef4444", color: "white", border: "none", borderRadius: "50%", width: "28px", height: "28px", cursor: "pointer", fontSize: "14px", fontWeight: "700" }}>
-                  ✕
+          <form onSubmit={handleSubmit}>
+            {/* Image Upload */}
+            <div style={{ marginBottom: "14px" }}>
+              <label className="field-label" style={{ marginBottom: "8px" }}>Upload Photo</label>
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={handleImageChange} style={{ display: "none" }} />
+              <input ref={galleryRef} type="file" accept="image/*" onChange={handleImageChange} style={{ display: "none" }} />
+              <div className="btn-row" style={{ marginBottom: "10px" }}>
+                <button type="button" className="btn btn-green" style={{ padding: "12px", fontSize: "14px" }} onClick={() => cameraRef.current.click()}>
+                  📷 Take Photo
+                </button>
+                <button type="button" className="btn btn-blue" style={{ padding: "12px", fontSize: "14px" }} onClick={() => galleryRef.current.click()}>
+                  🖼️ Gallery
                 </button>
               </div>
-            ) : (
-              <div style={{ border: "2px dashed #d1d5db", borderRadius: "10px", padding: "2rem", textAlign: "center", color: "#9ca3af", fontSize: "14px" }}>
-                📸 No photo selected yet
-              </div>
-            )}
-          </div>
-
-          {/* AI Button */}
-          <div style={{ marginBottom: "14px" }}>
-            <button type="button" onClick={detectWithAI} disabled={aiLoading || !imageFile}
-              style={{ width: "100%", padding: "14px", backgroundColor: aiLoading ? "#f0fdf4" : (!imageFile ? "#f9fafb" : "#f0fdf4"), color: !imageFile ? "#9ca3af" : "#16a34a", border: `2px solid ${!imageFile ? "#e5e7eb" : "#16a34a"}`, borderRadius: "10px", fontSize: "15px", fontWeight: "600", cursor: !imageFile ? "not-allowed" : "pointer", boxSizing: "border-box" }}>
-              {aiLoading ? "⏳ Detecting..." : "🤖 Auto-Detect with AI"}
-            </button>
-            {aiLoading && (
-              <div style={{ marginTop: "12px", backgroundColor: "#f0fdf4", border: "2px solid #86efac", borderRadius: "12px", padding: "1rem", textAlign: "center" }}>
-                <div className="ai-spinner" />
-                <p className="ai-pulse" style={{ margin: 0, color: "#16a34a", fontWeight: "600", fontSize: "14px" }}>{aiStep}</p>
-                <div style={{ marginTop: "10px", backgroundColor: "#dcfce7", borderRadius: "99px", height: "6px", overflow: "hidden" }}>
-                  <div style={{ height: "100%", backgroundColor: "#16a34a", borderRadius: "99px", animation: "pulse 1s ease-in-out infinite", width: aiStep.includes("complete") ? "100%" : aiStep.includes("analyzing") ? "70%" : aiStep.includes("Scanning") ? "40%" : "15%", transition: "width 0.8s ease" }} />
+              {imagePreview ? (
+                <div style={{ position: "relative" }}>
+                  <img src={imagePreview} alt="preview" style={{ width: "100%", height: "200px", objectFit: "cover", borderRadius: "10px", border: "2px solid var(--primary-border)" }} />
+                  <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); setCategory(""); setAiStep(""); }}
+                    style={{ position: "absolute", top: "8px", right: "8px", backgroundColor: "#ef4444", color: "white", border: "none", borderRadius: "50%", width: "28px", height: "28px", cursor: "pointer", fontSize: "14px", fontWeight: "700" }}>
+                    ✕
+                  </button>
                 </div>
-              </div>
-            )}
-            {!aiLoading && aiStep === "" && category && (
-              <div style={{ marginTop: "8px", backgroundColor: "#f0fdf4", border: "1px solid #86efac", borderRadius: "8px", padding: "8px 12px", fontSize: "13px", color: "#16a34a", fontWeight: "600" }}>
-                ✅ AI Detected: {categories.find(c => c.id === category)?.label}
-              </div>
-            )}
-          </div>
-
-          {/* Title */}
-          <div style={{ marginBottom: "14px" }}>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "500", fontSize: "14px" }}>Issue Title</label>
-            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g. Big pothole on main road"
-              style={{ width: "100%", padding: "12px", borderRadius: "8px", border: "1px solid #d1d5db", fontSize: "16px", boxSizing: "border-box" }} />
-          </div>
-
-          {/* Category */}
-          <div style={{ marginBottom: "14px" }}>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "500", fontSize: "14px" }}>Category</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value)}
-              style={{ width: "100%", padding: "12px", borderRadius: "8px", border: "1px solid #d1d5db", fontSize: "16px", boxSizing: "border-box", backgroundColor: "white" }}>
-              <option value="">-- Select Category --</option>
-              {categories.map(cat => (
-                <option key={cat.id} value={cat.id}>{cat.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Description */}
-          <div style={{ marginBottom: "14px" }}>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "500", fontSize: "14px" }}>Description</label>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Describe the issue..."
-              style={{ width: "100%", padding: "12px", borderRadius: "8px", border: "1px solid #d1d5db", fontSize: "16px", boxSizing: "border-box", resize: "vertical" }} />
-          </div>
-
-          {/* Location */}
-          <div style={{ marginBottom: "20px" }}>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "500", fontSize: "14px" }}>Location</label>
-            <div style={{ display: "flex", gap: "8px" }}>
-              <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Tap button to capture location"
-                style={{ flex: 1, padding: "12px", borderRadius: "8px", border: "1px solid #d1d5db", fontSize: "14px", minWidth: 0 }} />
-              <button type="button" onClick={getLocation}
-                style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", padding: "12px", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "13px", whiteSpace: "nowrap", flexShrink: 0 }}>
-                📍 Get
-              </button>
+              ) : (
+                <div style={{ border: "2px dashed var(--border)", borderRadius: "10px", padding: "2rem", textAlign: "center", color: "var(--muted)", fontSize: "14px" }}>
+                  📸 No photo selected yet
+                </div>
+              )}
             </div>
-          </div>
 
-          {/* Submit */}
-          <button type="submit" disabled={loading}
-            style={{ width: "100%", padding: "14px", backgroundColor: "#16a34a", color: "white", border: "none", borderRadius: "8px", fontSize: "16px", fontWeight: "600", cursor: "pointer", boxSizing: "border-box" }}>
-            {loading ? "Submitting..." : "Submit Complaint"}
-          </button>
-        </form>
+            {/* AI Button */}
+            <div style={{ marginBottom: "14px" }}>
+              <button type="button" onClick={detectWithAI} disabled={aiLoading || !imageFile}
+                className={`btn ${imageFile ? "btn-green" : ""}`}
+                style={{ width: "100%", padding: "14px", fontSize: "15px", borderWidth: "2px" }}>
+                {aiLoading ? "⏳ Detecting..." : "🤖 Auto-Detect with AI"}
+              </button>
+              {aiLoading && (
+                <div style={{ marginTop: "12px", backgroundColor: "var(--primary-soft)", border: "2px solid var(--primary-border)", borderRadius: "12px", padding: "1rem", textAlign: "center" }}>
+                  <div className="ai-spinner" />
+                  <p className="ai-pulse" style={{ margin: 0, color: "var(--primary)", fontWeight: "600", fontSize: "14px" }}>{aiStep}</p>
+                  <div style={{ marginTop: "10px", backgroundColor: "var(--border)", borderRadius: "99px", height: "6px", overflow: "hidden" }}>
+                    <div style={{ height: "100%", backgroundColor: "var(--primary)", borderRadius: "99px", animation: "pulse 1s ease-in-out infinite", width: aiStep.includes("complete") ? "100%" : aiStep.includes("analyzing") ? "70%" : aiStep.includes("Scanning") ? "40%" : "15%", transition: "width 0.8s ease" }} />
+                  </div>
+                </div>
+              )}
+              {!aiLoading && aiStep === "" && category && (
+                <div style={{ marginTop: "8px", backgroundColor: "var(--primary-soft)", border: "1px solid var(--primary-border)", borderRadius: "8px", padding: "8px 12px", fontSize: "13px", color: "var(--primary)", fontWeight: "600" }}>
+                  ✅ Category: {CATEGORIES.find(c => c.id === category)?.label}
+                </div>
+              )}
+            </div>
+
+            {/* Title */}
+            <div style={{ marginBottom: "14px" }}>
+              <label className="field-label">Issue Title</label>
+              <input className="field" type="text" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g. Big pothole on main road" />
+            </div>
+
+            {/* Category */}
+            <div style={{ marginBottom: "14px" }}>
+              <label className="field-label">Category</label>
+              <select className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">-- Select Category --</option>
+                {CATEGORIES.map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.label}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Description */}
+            <div style={{ marginBottom: "14px" }}>
+              <label className="field-label">Description</label>
+              <textarea className="field" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Describe the issue..." style={{ resize: "vertical" }} />
+            </div>
+
+            {/* Location */}
+            <div style={{ marginBottom: "14px" }}>
+              <label className="field-label">Location</label>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Tap button to capture location"
+                  style={{ flex: 1, padding: "12px", fontSize: "14px", minWidth: 0 }} />
+                <button type="button" className="btn btn-blue" style={{ padding: "12px", whiteSpace: "nowrap", flexShrink: 0 }} onClick={getLocation}>
+                  📍 Get
+                </button>
+              </div>
+            </div>
+
+            {/* Duplicate check result */}
+            {nearbyLoading && (
+              <p className="muted" style={{ fontSize: "13px", marginBottom: "14px" }}>🔎 Checking for similar reports nearby...</p>
+            )}
+
+            {hasDuplicates && (
+              <div style={{ marginBottom: "14px", border: "2px solid #f97316", background: "var(--yellow-soft)", borderRadius: "12px", padding: "12px" }}>
+                <p style={{ margin: "0 0 4px", fontWeight: 700, fontSize: "14px", color: "var(--text)" }}>
+                  ⚠️ This issue may already be reported nearby
+                </p>
+                <p className="muted" style={{ margin: "0 0 10px", fontSize: "13px" }}>
+                  Instead of reporting again, vote on the existing report. More votes = higher priority for the authorities.
+                </p>
+
+                {nearby.map(n => {
+                  const st = STATUS_STYLE[n.status_id] || STATUS_STYLE.submitted;
+                  return (
+                    <div key={n.complaint_id} className="card" style={{ marginBottom: "8px", padding: "10px", display: "flex", gap: "10px", alignItems: "center" }}>
+                      {n.image_url && (
+                        <img src={n.image_url} alt="" style={{ width: "56px", height: "56px", objectFit: "cover", borderRadius: "8px", flexShrink: 0 }} />
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.title}</div>
+                        <div style={{ fontSize: "12px", color: "var(--muted)", margin: "2px 0 4px" }}>
+                          📍 {Math.round(n.distance_m)} m away · 👥 {n.vote_count || 1} citizens
+                        </div>
+                        <span className="badge" style={{ background: st.bg, color: st.text }}>{STATUS_LABEL[n.status_id] || n.status_id}</span>
+                      </div>
+                      {n.is_own ? (
+                        <span className="muted" style={{ fontSize: "12px", textAlign: "center", flexShrink: 0 }}>Your<br />report</span>
+                      ) : (
+                        <button type="button" className="btn btn-primary" disabled={n.has_voted} onClick={() => handleVote(n.complaint_id)} style={{ flexShrink: 0 }}>
+                          {n.has_voted ? "✔ Voted" : "👍 Vote"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "13px", marginTop: "10px", color: "var(--text)", cursor: "pointer" }}>
+                  <input type="checkbox" checked={forceNew} onChange={(e) => setForceNew(e.target.checked)} style={{ width: "18px", height: "18px" }} />
+                  This is a different issue, report it as new
+                </label>
+              </div>
+            )}
+
+            {/* Submit */}
+            <button type="submit" disabled={loading || !canSubmit} className="btn btn-primary btn-block">
+              {loading ? "Submitting..." : canSubmit ? "Submit Complaint" : "Vote above or tick 'different issue'"}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
