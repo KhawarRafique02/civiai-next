@@ -16,11 +16,25 @@ export default function SubmitComplaintPage() {
   const [loading, setLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiStep, setAiStep] = useState("");
+  const [aiResult, setAiResult] = useState(null);   // { category, label, confidence }
+  const [aiConfirmed, setAiConfirmed] = useState(false);
+  const [aiNone, setAiNone] = useState(false);
+  const [needManual, setNeedManual] = useState(false);
+  const categoryRef = useRef(null);
   const [nearby, setNearby] = useState([]);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [forceNew, setForceNew] = useState(false);
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
+
+  const resetAi = () => { setAiResult(null); setAiConfirmed(false); setAiNone(false); setNeedManual(false); };
+
+  const chooseManually = () => {
+    setCategory("");
+    setAiConfirmed(true);
+    setNeedManual(true);
+    setTimeout(() => categoryRef.current?.focus(), 50);
+  };
 
   const handleImageChange = (e) => {
     const file = e.target.files[0];
@@ -29,6 +43,7 @@ export default function SubmitComplaintPage() {
     setImagePreview(URL.createObjectURL(file));
     setCategory("");
     setAiStep("");
+    resetAi();
   };
 
   const detectWithAI = async () => {
@@ -49,11 +64,16 @@ export default function SubmitComplaintPage() {
       setAiStep("✅ Detection complete!");
       await new Promise(r => setTimeout(r, 600));
 
+      resetAi();
       if (!data.confidence) {
-        toast("No issue detected. Please select the category manually.");
+        setCategory("");
+        setAiNone(true);
+        setNeedManual(true);
+        toast("AI could not detect an issue. Please select the category yourself.", { icon: "⚠️" });
       } else {
         setCategory(data.category);
-        toast.success(`AI suggests: ${data.label} (${Math.round(data.confidence * 100)}%)`);
+        setAiResult({ category: data.category, label: data.label, confidence: data.confidence });
+        setAiConfirmed(false);
       }
     } catch (error) {
       setAiStep("❌ Connection failed!");
@@ -117,11 +137,13 @@ export default function SubmitComplaintPage() {
   };
 
   const hasDuplicates = nearby.length > 0;
-  const canSubmit = !hasDuplicates || forceNew;
+  const aiPending = !!aiResult && !aiConfirmed && category === aiResult.category;
+  const canSubmit = (!hasDuplicates || forceNew) && !aiPending;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!category) { toast.error("Please select a category!"); return; }
+    if (aiPending) { toast.error("Please confirm the AI category, or choose the correct one yourself."); return; }
     if (!canSubmit) { toast.error("Please vote on the existing report or choose 'different issue'."); return; }
     setLoading(true);
     try {
@@ -208,7 +230,7 @@ export default function SubmitComplaintPage() {
               {imagePreview ? (
                 <div style={{ position: "relative" }}>
                   <img src={imagePreview} alt="preview" style={{ width: "100%", height: "200px", objectFit: "cover", borderRadius: "10px", border: "2px solid var(--primary-border)" }} />
-                  <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); setCategory(""); setAiStep(""); }}
+                  <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); setCategory(""); setAiStep(""); resetAi(); }}
                     style={{ position: "absolute", top: "8px", right: "8px", backgroundColor: "#ef4444", color: "white", border: "none", borderRadius: "50%", width: "28px", height: "28px", cursor: "pointer", fontSize: "14px", fontWeight: "700" }}>
                     ✕
                   </button>
@@ -236,9 +258,39 @@ export default function SubmitComplaintPage() {
                   </div>
                 </div>
               )}
-              {!aiLoading && aiStep === "" && category && (
-                <div style={{ marginTop: "8px", backgroundColor: "var(--primary-soft)", border: "1px solid var(--primary-border)", borderRadius: "8px", padding: "8px 12px", fontSize: "13px", color: "var(--primary)", fontWeight: "600" }}>
-                  ✅ Category: {CATEGORIES.find(c => c.id === category)?.label}
+              {/* Always-visible disclaimer */}
+              <div style={{ marginTop: "10px", display: "flex", gap: "8px", alignItems: "flex-start", backgroundColor: "var(--yellow-soft)", border: "1px solid var(--yellow)", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", color: "var(--yellow)", lineHeight: 1.5 }}>
+                <span>⚠️</span>
+                <span><b>AI can make mistakes.</b> Always check the suggested category yourself, and choose manually if it looks wrong.</span>
+              </div>
+
+              {!aiLoading && aiResult && (() => {
+                const pct = Math.round(aiResult.confidence * 100);
+                const low = pct < 60;
+                const label = CATEGORIES.find(c => c.id === aiResult.category)?.label || aiResult.label;
+                return (
+                  <div style={{ marginTop: "10px", backgroundColor: low ? "var(--red-soft)" : "var(--primary-soft)", border: `2px solid ${low ? "var(--red)" : "var(--primary-border)"}`, borderRadius: "12px", padding: "12px 14px" }}>
+                    <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>AI suggestion</div>
+                    <div style={{ fontSize: "17px", fontWeight: 800, color: low ? "var(--red)" : "var(--primary)", marginTop: "2px" }}>{label} <span style={{ fontSize: "13px", fontWeight: 600 }}>({pct}% sure)</span></div>
+                    {low && <div style={{ fontSize: "13px", color: "var(--red)", marginTop: "4px", fontWeight: 600 }}>Low confidence. This suggestion is probably wrong, please check carefully.</div>}
+                    {!aiConfirmed ? (
+                      <>
+                        <div style={{ fontSize: "13px", color: "var(--text)", marginTop: "8px" }}>Is this the correct category for your photo?</div>
+                        <div style={{ display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
+                          <button type="button" className="btn btn-green" style={{ flex: 1, minWidth: "130px" }} onClick={() => setAiConfirmed(true)}>✅ Yes, correct</button>
+                          <button type="button" className="btn" style={{ flex: 1, minWidth: "130px" }} onClick={chooseManually}>✏️ No, I'll choose</button>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ fontSize: "13px", color: "var(--primary)", marginTop: "8px", fontWeight: 600 }}>✔ Category confirmed by you</div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {!aiLoading && aiNone && (
+                <div style={{ marginTop: "10px", backgroundColor: "var(--red-soft)", border: "2px solid var(--red)", borderRadius: "12px", padding: "12px 14px", fontSize: "14px", color: "var(--red)", fontWeight: 600 }}>
+                  AI could not recognise an issue in this photo. Please select the category manually below.
                 </div>
               )}
             </div>
@@ -252,7 +304,9 @@ export default function SubmitComplaintPage() {
             {/* Category */}
             <div style={{ marginBottom: "14px" }}>
               <label className="field-label">Category</label>
-              <select className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <select ref={categoryRef} className="field" value={category}
+                style={needManual && !category ? { borderColor: "var(--red)", boxShadow: "0 0 0 3px var(--red-soft)" } : undefined}
+                onChange={(e) => { setCategory(e.target.value); if (aiResult && e.target.value !== aiResult.category) setAiConfirmed(true); if (e.target.value) setNeedManual(false); }}>
                 <option value="">-- Select Category --</option>
                 {CATEGORIES.map(cat => (
                   <option key={cat.id} value={cat.id}>{cat.label}</option>
@@ -326,7 +380,7 @@ export default function SubmitComplaintPage() {
 
             {/* Submit */}
             <button type="submit" disabled={loading || !canSubmit} className="btn btn-primary btn-block">
-              {loading ? "Submitting..." : canSubmit ? "Submit Complaint" : "Vote above or tick 'different issue'"}
+              {loading ? "Submitting..." : aiPending ? "Confirm the AI category above" : canSubmit ? "Submit Complaint" : "Vote above or tick 'different issue'"}
             </button>
           </form>
         </div>
