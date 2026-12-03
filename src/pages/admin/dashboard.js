@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import dynamic from "next/dynamic";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
+import { deleteComplaintImage } from "@/lib/images";
 import {
   CATEGORIES, STATUSES, STATUS_LABEL, STATUS_STYLE, PRIORITY, PRIORITY_ORDER,
 } from "@/lib/constants";
@@ -67,12 +68,18 @@ export default function AdminDashboard() {
   };
 
   const updateStatus = async (id, newStatus) => {
+    const patch = { status_id: newStatus, updated_at: new Date().toISOString() };
+    if (newStatus === "resolved") {
+      // free storage: remove the photo once the issue is resolved
+      const current = complaints.find(c => c.complaint_id === id);
+      try { await deleteComplaintImage(current?.image_url); patch.image_url = null; } catch (e) {}
+    }
     const { error } = await supabase
       .from("complaints")
-      .update({ status_id: newStatus, updated_at: new Date().toISOString() })
+      .update(patch)
       .eq("complaint_id", id);
     if (error) { toast.error("Failed to update!"); return; }
-    toast.success("Status updated!");
+    toast.success(newStatus === "resolved" ? "Resolved! Photo removed to save storage." : "Status updated!");
     fetchComplaints();
   };
 

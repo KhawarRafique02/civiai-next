@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/router";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
+import { uploadComplaintImage } from "@/lib/images";
 import { CATEGORIES, STATUS_LABEL, STATUS_STYLE, parseLatLng } from "@/lib/constants";
 
 export default function SubmitComplaintPage() {
@@ -135,7 +136,17 @@ export default function SubmitComplaintPage() {
 
       const pos = parseLatLng({ location });
 
+      let imageUrl = null;
+      if (imageFile) {
+        try {
+          imageUrl = await uploadComplaintImage(imageFile, session.user.id);
+        } catch (imgErr) {
+          toast.error("Photo could not be uploaded, submitting without it.");
+        }
+      }
+
       const { error } = await supabase.from("complaints").insert({
+        image_url: imageUrl,
         title,
         description,
         category_id: category,
