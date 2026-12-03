@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
 import { toastOptions } from "@/lib/constants";
+import BackHome from "@/components/BackHome";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -37,7 +38,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="auth-wrap">
       <Toaster position="top-right" toastOptions={toastOptions} />
-      <button type="button" onClick={() => router.push("/")} className="back-home">← Back to home</button>
+      <BackHome />
       <div className="auth-card">
         <div style={{ textAlign: "center", marginBottom: "24px" }}>
           <h1 className="brand" onClick={() => router.push("/")} title="Back to home" style={{ fontSize: "28px", marginBottom: "4px", cursor: "pointer" }}>🏙️ CiviAI</h1>
