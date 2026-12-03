@@ -27,8 +27,9 @@ export default function LoginPage() {
   return (
     <div className="auth-wrap">
       <Toaster position="top-right" toastOptions={toastOptions} />
+      <button type="button" onClick={() => router.push("/")} className="back-home">← Back to home</button>
       <div className="auth-card">
-        <h1 className="brand" style={{ fontSize: "28px", marginBottom: "4px" }}>🏙️ CiviAI</h1>
+        <h1 className="brand" onClick={() => router.push("/")} title="Back to home" style={{ fontSize: "28px", marginBottom: "4px", cursor: "pointer" }}>🏙️ CiviAI</h1>
         <p className="muted" style={{ marginBottom: "24px", fontSize: "14px" }}>Login to your account</p>
         <form onSubmit={handleLogin}>
           <div style={{ marginBottom: "16px" }}>

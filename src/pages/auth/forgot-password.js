@@ -29,9 +29,10 @@ export default function ForgotPasswordPage() {
   return (
     <div className="auth-wrap">
       <Toaster position="top-right" toastOptions={toastOptions} />
+      <button type="button" onClick={() => router.push("/")} className="back-home">← Back to home</button>
       <div className="auth-card">
         <div style={{ textAlign: "center", marginBottom: "24px" }}>
-          <h1 className="brand" style={{ fontSize: "28px", marginBottom: "4px" }}>🏙️ CiviAI</h1>
+          <h1 className="brand" onClick={() => router.push("/")} title="Back to home" style={{ fontSize: "28px", marginBottom: "4px", cursor: "pointer" }}>🏙️ CiviAI</h1>
           <h2 style={{ fontSize: "20px", color: "var(--text)", marginBottom: "8px" }}>Forgot Password?</h2>
           <p className="muted" style={{ fontSize: "14px" }}>Enter your email and we'll send you a reset link</p>
         </div>
