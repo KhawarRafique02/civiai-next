@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase";
 import toast, { Toaster } from "react-hot-toast";
 import { uploadComplaintImage } from "@/lib/images";
 import { CATEGORIES, STATUS_LABEL, STATUS_STYLE, parseLatLng } from "@/lib/constants";
+import DetectionOverlay, { uniqueByCategory, colorFor } from "@/components/DetectionOverlay";
 
 export default function SubmitComplaintPage() {
   const router = useRouter();
@@ -19,6 +20,7 @@ export default function SubmitComplaintPage() {
   const [aiResult, setAiResult] = useState(null);   // { category, label, confidence }
   const [aiConfirmed, setAiConfirmed] = useState(false);
   const [aiNone, setAiNone] = useState(false);
+  const [aiDetections, setAiDetections] = useState([]); // every box found: { category, label, confidence, box }
   const [needManual, setNeedManual] = useState(false);
   const categoryRef = useRef(null);
   const [nearby, setNearby] = useState([]);
@@ -27,7 +29,15 @@ export default function SubmitComplaintPage() {
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
 
-  const resetAi = () => { setAiResult(null); setAiConfirmed(false); setAiNone(false); setNeedManual(false); };
+  const resetAi = () => { setAiResult(null); setAiConfirmed(false); setAiNone(false); setNeedManual(false); setAiDetections([]); };
+
+  // User taps one of the issues the AI found in the photo.
+  const pickDetection = (d) => {
+    setCategory(d.category);
+    setAiResult({ category: d.category, label: d.label, confidence: d.confidence });
+    setAiConfirmed(false);
+    setNeedManual(false);
+  };
 
   const chooseManually = () => {
     setCategory("");
@@ -58,7 +68,7 @@ export default function SubmitComplaintPage() {
       const aiUrl = process.env.NEXT_PUBLIC_AI_URL || "http://localhost:5000";
       const formData = new FormData();
       formData.append("image", imageFile);
-      const response = await fetch(`${aiUrl}/detect`, { method: "POST", body: formData });
+      const response = await fetch(`${aiUrl}/detect`, { method: "POST", body: formData, headers: { "ngrok-skip-browser-warning": "true" } });
       const data = await response.json();
 
       setAiStep("✅ Detection complete!");
@@ -74,6 +84,7 @@ export default function SubmitComplaintPage() {
         setCategory(data.category);
         setAiResult({ category: data.category, label: data.label, confidence: data.confidence });
         setAiConfirmed(false);
+        setAiDetections(Array.isArray(data.detections) ? data.detections : []);
       }
     } catch (error) {
       setAiStep("❌ Connection failed!");
@@ -228,8 +239,8 @@ export default function SubmitComplaintPage() {
                 </button>
               </div>
               {imagePreview ? (
-                <div style={{ position: "relative" }}>
-                  <img src={imagePreview} alt="preview" style={{ width: "100%", height: "200px", objectFit: "cover", borderRadius: "10px", border: "2px solid var(--primary-border)" }} />
+                <div style={{ position: "relative", textAlign: "center", background: "var(--gray-soft)", borderRadius: "10px", border: "2px solid var(--primary-border)", padding: "6px", paddingTop: aiDetections.length ? "22px" : "6px" }}>
+                  <DetectionOverlay src={imagePreview} detections={aiDetections} activeCategory={aiDetections.length > 1 ? category : null} maxHeight={320} alt="preview" />
                   <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); setCategory(""); setAiStep(""); resetAi(); }}
                     style={{ position: "absolute", top: "8px", right: "8px", backgroundColor: "#ef4444", color: "white", border: "none", borderRadius: "50%", width: "28px", height: "28px", cursor: "pointer", fontSize: "14px", fontWeight: "700" }}>
                     ✕
@@ -263,6 +274,27 @@ export default function SubmitComplaintPage() {
                 <span>⚠️</span>
                 <span><b>AI can make mistakes.</b> Always check the suggested category yourself, and choose manually if it looks wrong.</span>
               </div>
+
+              {!aiLoading && uniqueByCategory(aiDetections).length > 1 && (
+                <div style={{ marginTop: "10px", backgroundColor: "var(--card, transparent)", border: "1px solid var(--border)", borderRadius: "12px", padding: "10px 12px" }}>
+                  <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                    {uniqueByCategory(aiDetections).length} issues found in this photo
+                  </div>
+                  <div style={{ fontSize: "13px", color: "var(--text)", margin: "4px 0 8px" }}>Tap the one you want to report now. You can report the other issue in a separate complaint.</div>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {uniqueByCategory(aiDetections).map((d) => {
+                      const on = category === d.category;
+                      return (
+                        <button key={d.category} type="button" onClick={() => pickDetection(d)}
+                          style={{ display: "flex", alignItems: "center", gap: "6px", padding: "8px 12px", borderRadius: "99px", cursor: "pointer", fontWeight: 700, fontSize: "13px", border: `2px solid ${colorFor(d.category)}`, background: on ? colorFor(d.category) : "transparent", color: on ? "#0b1f1a" : "var(--text)" }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 99, background: colorFor(d.category), display: on ? "none" : "inline-block" }} />
+                          {d.label} {Math.round(d.confidence * 100)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {!aiLoading && aiResult && (() => {
                 const pct = Math.round(aiResult.confidence * 100);
