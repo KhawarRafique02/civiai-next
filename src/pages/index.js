@@ -8,6 +8,7 @@ import {
   Zap, RotateCcw, Waves,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import DetectionOverlay, { uniqueByCategory, colorFor } from "../components/DetectionOverlay";
 
 const AI_URL = process.env.NEXT_PUBLIC_AI_URL || "http://localhost:5000";
 
@@ -176,7 +177,9 @@ function TryAI() {
       ) : (
         <div className="try-grid">
           <div className="try-img">
-            <img src={preview} alt="Your upload" />
+            <div className="try-stage">
+              <DetectionOverlay src={preview} detections={state === "done" && result ? (result.detections || []) : []} maxHeight={340} alt="Your upload" />
+            </div>
             {state === "loading" && <div className="scan-line" />}
           </div>
           <div className="try-side">
@@ -189,10 +192,16 @@ function TryAI() {
             {state === "loading" && <p className="try-hint">Analyzing with YOLO11...</p>}
             {state === "done" && result && (
               <>
-                <div className="res-label">Detected</div>
-                <div className="res-name">{result.label}</div>
-                <div className="bar"><div className="bar-f" style={{ width: pct + "%" }} /></div>
-                <div className="res-pct">{pct}% confidence</div>
+                <div className="res-label">{uniqueByCategory(result.detections || []).length > 1 ? "Issues detected" : "Detected"}</div>
+                {(uniqueByCategory(result.detections || []).length ? uniqueByCategory(result.detections) : [{ category: result.category, label: result.label, confidence: result.confidence }]).map((d) => (
+                  <div key={d.category} className="res-row">
+                    <div className="res-name" style={{ color: colorFor(d.category) }}>{d.label}</div>
+                    <div className="bar"><div className="bar-f" style={{ width: Math.round(d.confidence * 100) + "%", background: colorFor(d.category) }} /></div>
+                    <div className="res-pct">{Math.round(d.confidence * 100)}% confidence</div>
+                  </div>
+                ))}
+                {pct < 60 && <div className="res-warn">Low confidence. The AI is not sure, this may be wrong.</div>}
+                <div className="res-note">AI can make mistakes. In the real app you always confirm the category yourself.</div>
               </>
             )}
             {state === "none" && <p className="try-hint">No civic issue detected in this photo. Try a clearer shot of the problem.</p>}
@@ -358,7 +367,8 @@ export default function HomePage() {
         .drop-s{font-size:13.5px;color:var(--muted);margin-top:6px}
         .try-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;align-items:center}
         .try-img{position:relative;border-radius:14px;overflow:hidden;background:#000;line-height:0}
-        .try-img img{width:100%;max-height:340px;object-fit:contain;display:block}
+        .try-img .try-stage{display:flex;justify-content:center;padding:18px 8px 8px}
+        .res-row{width:100%;display:flex;flex-direction:column;gap:6px}
         .try-side{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
         .try-hint{color:var(--muted);font-size:14.5px;line-height:1.6}
         .try-hint.err{color:#dc2626}
@@ -367,6 +377,8 @@ export default function HomePage() {
         .bar{width:100%;height:10px;background:var(--gray-soft);border-radius:99px;overflow:hidden}
         .bar-f{height:100%;background:linear-gradient(90deg,#16a34a,#4ade80);border-radius:99px;transition:width .8s ease}
         .res-pct{font-size:13px;font-weight:600;color:var(--muted)}
+        .res-warn{font-size:13px;font-weight:700;color:var(--yellow);background:var(--yellow-soft);border:1px solid var(--yellow);padding:6px 10px;border-radius:8px}
+        .res-note{font-size:12px;color:var(--muted);line-height:1.5}
 
         /* sections */
         .sec{padding:84px 6vw}
